@@ -4,7 +4,7 @@ The existing strategy generates signals from OHLCV bars. Its execution model sti
 
 ## Affordable Source
 
-Databento's official pricing page currently advertises $125 in signup credits and usage-based historical downloads. It also exposes a request cost estimate before download. This is free to start, not a permanent free feed; verify the remaining credit balance in your account before authorizing a request.
+Databento's official pricing page currently advertises $125 in signup credits and usage-based historical downloads. The credits are applied before charges, are shared across a team, and expire after six months. Historical data has no monthly subscription fee, but usage is billed per byte after credits are exhausted. The signup and billing docs say payment methods can be added after account creation; they do not confirm whether debit cards are accepted.
 
 For MNQ execution replay, start with the CME Globex `GLBX.MDP3` dataset and the `mbp-1` schema on the continuous `MNQ.v.0` symbol. MBP-1 includes top-of-book bid/ask updates, sizes, and trades with exchange-event and receive timestamps. That is sufficient to replay trade-throughs and marketable exits with spread-aware fills for small size. MBO is only needed to model depth and queue position for resting limit orders, and is much larger.
 
@@ -45,7 +45,7 @@ python scripts/fetch_mbp1.py \
   --download
 ```
 
-The tool refuses to download if the estimate exceeds the ceiling. This is a guard on the estimate, not a guaranteed vendor billing cap: Databento bills actual bytes sent. Set the estimate ceiling below your available credits to leave headroom, start with a short sample, and check actual account usage before requesting more. Estimates may be conservative unless request boundaries align to 10-minute UTC boundaries; use aligned boundaries for the clearest estimate.
+The tool refuses to download if the estimate exceeds the ceiling. This is a guard on the estimate, not a guaranteed vendor billing cap: Databento bills actual bytes sent. Before any download, check remaining credits in the Billing page and set a historical monthly usage limit under Billing > Usage-based access. If no limit is set, historical usage is unlimited. Set the limit to the maximum data usage you are willing to authorize, start with a short sample, and check actual account usage before requesting more. Estimates may be conservative unless request boundaries align to 10-minute UTC boundaries; use aligned boundaries for the clearest estimate.
 
 ## Data Caveats
 
