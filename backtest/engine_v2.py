@@ -28,15 +28,25 @@ class Trade:
     risk_ticks: float = 0.0
     model: str = ''
     tag: str = ''
+    commission_usd: float = 0.0
+    commission_r: float = 0.0
 
 
 class BacktestEngineV2:
     def __init__(self, cfg: Config, daily_win_cap: float = 2.0,
-                 consec_cooldown: int = 10):
+                 consec_cooldown: int = 10,
+                 entry_slippage_ticks: float = 0.0,
+                 round_trip_commission_per_contract: float = 0.0):
+        if entry_slippage_ticks < 0:
+            raise ValueError('entry_slippage_ticks cannot be negative')
+        if round_trip_commission_per_contract < 0:
+            raise ValueError('round_trip_commission_per_contract cannot be negative')
         self.cfg = cfg
         self.tick = cfg.instrument.tick_size
         self.daily_win_cap = daily_win_cap
         self.consec_cooldown = consec_cooldown
+        self.entry_slippage_ticks = entry_slippage_ticks
+        self.round_trip_commission_per_contract = round_trip_commission_per_contract
 
     def run(self, df: pd.DataFrame, signals: list[Signal]) -> list[Trade]:
         trades = []
@@ -89,9 +99,9 @@ class BacktestEngineV2:
         if fill_idx >= len(df):
             return None
         fill_bar = df.iloc[fill_idx]
-        entry = fill_bar['open']
-
         is_long = sig.direction == 'long'
+        entry_slip = self.entry_slippage_ticks * self.tick
+        entry = fill_bar['open'] + entry_slip if is_long else fill_bar['open'] - entry_slip
 
         # Skip if entry gapped past stop (trade is already a loser at open)
         if is_long and entry <= sig.stop:
@@ -137,8 +147,11 @@ class BacktestEngineV2:
         # Start from fill bar — entry is at open, bar's H/L can trigger exits
         for i in range(fill_idx, len(df)):
             b = df.iloc[i]
+            bar_stop = cur_stop
 
             if is_long:
+                hit_stop = b['low'] <= bar_stop
+                hit_target = (not trailing) and b['high'] >= sig.target
                 best = b['high'] - entry
                 if best > mfe:
                     mfe = best
@@ -146,9 +159,9 @@ class BacktestEngineV2:
                         new_trail = entry + mfe - trail_dist
                         if new_trail > cur_stop:
                             cur_stop = self._round(new_trail)
-                hit_stop = b['low'] <= cur_stop
-                hit_target = (not trailing) and b['high'] >= sig.target
             else:
+                hit_stop = b['high'] >= bar_stop
+                hit_target = (not trailing) and b['low'] <= sig.target
                 best = entry - b['low']
                 if best > mfe:
                     mfe = best
@@ -156,23 +169,16 @@ class BacktestEngineV2:
                         new_trail = entry - mfe + trail_dist
                         if new_trail < cur_stop:
                             cur_stop = self._round(new_trail)
-                hit_stop = b['high'] >= cur_stop
-                hit_target = (not trailing) and b['low'] <= sig.target
-
             if hit_stop and hit_target:
-                dist_to_stop = abs(b['open'] - cur_stop)
-                dist_to_target = abs(b['open'] - sig.target)
-                if dist_to_stop <= dist_to_target:
-                    self._close(trade, b, cur_stop, 'stop_ambiguous',
-                                is_long, partial_r, partial, partial_pct)
-                else:
-                    self._close(trade, b, sig.target, 'target',
-                                is_long, partial_r, partial, partial_pct)
+                stop_fill = min(bar_stop, b['open']) if is_long else max(bar_stop, b['open'])
+                self._close(trade, b, stop_fill, 'stop_ambiguous',
+                            is_long, partial_r, partial, partial_pct)
                 break
 
             if hit_stop:
                 reason = 'trail' if trailing else ('breakeven' if be else 'stop')
-                self._close(trade, b, cur_stop, reason,
+                stop_fill = min(bar_stop, b['open']) if is_long else max(bar_stop, b['open'])
+                self._close(trade, b, stop_fill, reason,
                             is_long, partial_r, partial, partial_pct)
                 break
 
@@ -220,7 +226,7 @@ class BacktestEngineV2:
             trade.exit_price = exit_price
             trade.total_r = 0
             return
-        slip = self.tick * 0.25
+        slip = self.tick * 2.0
         if reason in ('stop', 'breakeven', 'trail', 'stop_ambiguous',
                        'time_stop', 'session_close', 'end_of_data'):
             exit_price = exit_price - slip if is_long else exit_price + slip
@@ -234,3 +240,8 @@ class BacktestEngineV2:
         else:
             trade.remainder_r = raw_r
             trade.total_r = raw_r
+        trade.commission_usd = self.round_trip_commission_per_contract
+        risk_usd = trade.risk_ticks * self.cfg.instrument.live_tick_value
+        if risk_usd > 0:
+            trade.commission_r = trade.commission_usd / risk_usd
+            trade.total_r -= trade.commission_r

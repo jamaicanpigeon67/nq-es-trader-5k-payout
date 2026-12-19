@@ -23,6 +23,8 @@ class MetricsV2:
             'reason': t.exit_reason, 'risk_ticks': t.risk_ticks,
             'total_r': t.total_r, 'moved_be': t.moved_be,
             'partial_taken': t.partial_taken,
+            'commission_usd_per_contract': t.commission_usd,
+            'commission_r': t.commission_r,
         } for t in self.trades])
 
     def print_report(self):

@@ -49,6 +49,7 @@ class MultiModelGenerator:
         df = compute_all_quant_features(df)
 
         context = self._build_context(daily)
+        context['live'] = live
 
         all_signals: list[Signal] = []
         for model in self.models:

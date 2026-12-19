@@ -25,6 +25,12 @@ def main():
     p.add_argument('--es', default=None)
     p.add_argument('--account', type=float, default=100000)
     p.add_argument('--risk', type=float, default=1.0)
+    p.add_argument('--entry-slippage-ticks', type=float, default=1.0,
+                   help='Adverse entry slippage in ticks (default: 1)')
+    p.add_argument('--round-trip-commission-per-contract', type=float, default=0.0,
+                   help='Round-trip commission per MNQ contract in dollars (set your broker fee)')
+    p.add_argument('--skip-funded-projection', action='store_true',
+                   help='Skip the built-in Topstep-specific funded projection')
     p.add_argument('--plot', default=None)
     p.add_argument('--csv', default=None)
     p.add_argument('--tier', default=None, choices=VALID_TIERS,
@@ -37,6 +43,8 @@ def main():
     if args.tier:
         apply_tier(cfg, args.tier)
         print(f"Applied tier preset: {args.tier}")
+    print(f"Execution costs: {args.entry_slippage_ticks:g} entry-slippage ticks, "
+          f"${args.round_trip_commission_per_contract:.2f} round-trip commission/contract")
 
     raw = load_csv(args.nq, 'NQ')
     print(f"NQ: {len(raw):,} bars  "
@@ -90,7 +98,11 @@ def main():
     print(f"  total: {len(signals)} signals")
 
     print("Simulating...")
-    engine = BacktestEngineV2(cfg)
+    engine = BacktestEngineV2(
+        cfg,
+        entry_slippage_ticks=args.entry_slippage_ticks,
+        round_trip_commission_per_contract=args.round_trip_commission_per_contract,
+    )
     trades = engine.run(raw, signals)
     print(f"  {len(trades)} trades")
 
@@ -105,10 +117,11 @@ def main():
     if args.plot:
         m.plot(args.plot)
 
-    try:
-        m.print_funded_projection(eval_contracts=20)
-    except Exception as e:
-        print(f"\nFunded projection skipped: {e}")
+    if not args.skip_funded_projection:
+        try:
+            m.print_funded_projection(eval_contracts=20)
+        except Exception as e:
+            print(f"\nFunded projection skipped: {e}")
 
 
 if __name__ == '__main__':

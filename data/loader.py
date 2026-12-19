@@ -27,7 +27,6 @@ def load_csv(filepath: str, symbol: str = "NQ") -> pd.DataFrame:
 
     df = df[['datetime', 'open', 'high', 'low', 'close', 'volume']].copy()
     df['volume'] = df['volume'].fillna(0).astype(int)
-    df.loc[df['volume'] == 0, 'volume'] = 1
     df = df.sort_values('datetime').reset_index(drop=True)
     df['symbol'] = symbol
     return df

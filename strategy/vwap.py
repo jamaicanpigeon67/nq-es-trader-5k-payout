@@ -52,6 +52,7 @@ def compute_opening_range(df: pd.DataFrame, minutes: int = 15) -> pd.DataFrame:
     ).reset_index()
 
     df = df.merge(or_levels, on='date', how='left')
+    df.loc[df['t'] < or_end, ['or_high', 'or_low']] = np.nan
     df['or_mid'] = (df['or_high'] + df['or_low']) / 2
     df['or_range'] = df['or_high'] - df['or_low']
     df.drop(columns=['t'], inplace=True)

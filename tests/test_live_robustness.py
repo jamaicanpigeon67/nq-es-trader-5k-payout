@@ -1285,9 +1285,8 @@ class TestFleetStateDir:
 # window/day, the SAME historical bar is re-emitted as the tail forever and
 # rejected as stale (a 2026-05-22 14:53 signal was rejected ~357x over 3 days).
 #
-# Fix lives in SweepReversalModel._anchor_to_current_bar: for a live-shaped
-# rolling buffer, only return signals whose confirmation bar is on the buffer's
-# most-recent trading day. No-op for the large single-pass backtest df.
+# SweepReversalModel anchors signals to the current day only when the generator
+# explicitly marks the invocation as live.
 
 from strategy.models.sweep_reversal import SweepReversalModel
 from strategy.multi import MultiModelGenerator
@@ -1358,17 +1357,41 @@ class TestSweepCurrentBarAnchoring:
         out = model._anchor_to_current_bar(sigs, df)
         assert out == []
 
-    def test_large_backtest_buffer_is_noop(self, cfg):
-        """A full historical df (> live cap) is returned unchanged — edge intact."""
+    def test_anchor_helper_filters_independent_of_dataframe_size(self, cfg):
+        """The helper applies a date filter; callers decide whether mode is live."""
         model = SweepReversalModel(cfg)
-        n = model._LIVE_BUFFER_MAX_BARS + 1
+        n = 30001
         df = _live_buffer(['2025-05-12 10:00'] * n)
         sigs = [
             _sweep_sig('sweep', '2025-05-09 14:53'),
             _sweep_sig('sweep', '2025-05-12 09:47'),
         ]
         out = model._anchor_to_current_bar(sigs, df)
-        assert out is sigs  # identical list object, untouched
+        assert len(out) == 1
+        assert out[0].ts.date() == pd.Timestamp('2025-05-12').date()
+
+    @pytest.mark.parametrize(('live', 'expected_count'), [(False, 1), (True, 0)])
+    def test_sweep_anchors_only_in_explicit_live_mode(
+        self, cfg, monkeypatch, live, expected_count,
+    ):
+        model = SweepReversalModel(cfg)
+        df = _live_buffer([
+            '2025-05-09 09:30', '2025-05-09 09:31', '2025-05-12 10:05',
+        ])
+        df['vwap'] = 1.0
+        stale = _sweep_sig('sweep', '2025-05-09 09:47')
+        monkeypatch.setattr(model, '_check_bearish_sweep', lambda *args: stale)
+        monkeypatch.setattr(model, '_check_bullish_sweep', lambda *args: None)
+        current_date = pd.Timestamp('2025-05-12').date()
+        context = {
+            'daily_map': {current_date: {'pdh': 2.0, 'pdl': 0.0, 'prev_close': 1.0}},
+            'regime_map': {current_date: 'chop'},
+            'live': live,
+        }
+
+        out = model.generate(df, pd.DataFrame(), context)
+
+        assert len(out) == expected_count
 
     def test_empty_inputs_are_safe(self, cfg):
         model = SweepReversalModel(cfg)
@@ -1430,7 +1453,7 @@ class TestSweepCurrentBarAnchoring:
                 volume=('volume', 'sum')).reset_index()
             daily['date'] = pd.to_datetime(daily['date'])
             gen = MultiModelGenerator(cfg)
-            sigs = gen.generate(buf, daily, None)
+            sigs = gen.generate(buf, daily, None, live=True)
             sweep = [s for s in sigs if s.model == 'sweep']
             return buf['datetime'].iloc[-1].date(), sweep
 
